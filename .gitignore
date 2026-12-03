@@ -6,3 +6,4 @@ node_modules/
 dist/
 bench/results-*.json
 bench/swebench/*/logs/
+bench/swebench/lite-dataset.json

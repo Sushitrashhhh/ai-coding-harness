@@ -53,16 +53,33 @@ def http(base, path, body=None):
     return json.loads(raw) if raw[:1] in (b"{", b"[") else raw.decode()
 
 
+def _get_json(url: str, attempts: int = 6) -> dict:
+    for i in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=180) as r:
+                return json.loads(r.read())
+        except Exception as e:  # slow / busy connections: back off and retry
+            if i == attempts - 1:
+                raise
+            print(f"  fetch failed ({type(e).__name__}), retrying in {5 * 2 ** i}s", flush=True)
+            time.sleep(5 * 2 ** i)
+
+
 def load_dataset() -> list[dict]:
+    """All 300 SWE-bench Lite instances, cached on disk after the first fetch."""
+    cache = ROOT / "swebench" / "lite-dataset.json"
+    if cache.exists():
+        return json.loads(cache.read_text(encoding="utf-8"))
     rows, offset = [], 0
     while True:
         q = urllib.parse.urlencode({"dataset": DATASET, "config": "default", "split": "test",
                                     "offset": offset, "length": 100})
-        with urllib.request.urlopen(f"https://datasets-server.huggingface.co/rows?{q}", timeout=60) as r:
-            page = json.loads(r.read())
+        page = _get_json(f"https://datasets-server.huggingface.co/rows?{q}")
         rows += [x["row"] for x in page["rows"]]
         offset += 100
         if offset >= page["num_rows_total"]:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(rows), encoding="utf-8")
             return rows
 
 
