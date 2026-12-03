@@ -76,7 +76,10 @@ The UI header shows which backend is active. The repo cache still applies: each 
 |---|---|---|---|---|
 | mock LLM, 10 agents | 10/10, 0 errors | 10 | 2.34 s | 2.95 s |
 | mock LLM, 20 agents (queued under the 10-sandbox cap) | 20/20, 0 errors | 10 | 2.20 s | 2.87 s |
-| `gemini-4-carbon`, all 5 examples | **5/5 solved** (4–6 steps each) | 5 | 2.83 s | 5.37 s |
+| `gemini-4-carbon`, all 5 examples (run 1) | **5/5 solved** (4–6 steps each) | 5 | 2.83 s | 5.37 s |
+| `gemini-4-carbon`, all 5 examples (run 2) | **5/5 solved** (4–6 steps each) | 5 | 2.17 s | 2.59 s |
+
+Across the two real runs, **10 of 10 tasks were solved in E2B cloud VMs**, each verified by the harness re-running the tests. Run 2 per example: buggy-calc 110 s, string-utils 146 s, shopping-cart 156 s, lru-cache 203 s, js-todo 104 s. Most of that time is waiting on the free Gemini limit of 10 requests a minute.
 
 Before the cap was added, 10 of the 20 agents failed with E2B's "maximum number of concurrent sandboxes" error. With the cap, all 20 completed.
 
