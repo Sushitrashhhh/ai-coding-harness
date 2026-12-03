@@ -21,6 +21,12 @@ async def lifespan(app: FastAPI):
     # Docker SDK calls are blocking -> give each concurrent agent room in the pool.
     asyncio.get_running_loop().set_default_executor(
         ThreadPoolExecutor(max_workers=config.MAX_CONCURRENT_RUNS * 2 + 8))
+    if config.SANDBOX_BACKEND == "e2b":
+        from . import sandbox_e2b
+        await sandbox_e2b.cleanup_stale()
+        yield
+        await sandbox_e2b.cleanup_stale()
+        return
     await asyncio.to_thread(cleanup_stale)
     POOL.refill()  # boot warm sandboxes in the background
     yield
@@ -121,7 +127,9 @@ async def stats():
         "startup_p50_ms": _pct(startups, 50),
         "startup_p95_ms": _pct(startups, 95),
         "success_rate": round(sum(r.status == "succeeded" for r in done) / len(done), 3) if done else None,
-        "warm_pool": {"ready": POOL.size, "target": config.WARM_POOL_SIZE},
+        "sandbox_backend": config.SANDBOX_BACKEND,
+        "warm_pool": ({"ready": POOL.size, "target": config.WARM_POOL_SIZE}
+                      if config.SANDBOX_BACKEND == "docker" else {"ready": 0, "target": 0}),
         "mock_llm": config.MOCK_LLM,
         "model": None if config.MOCK_LLM else config.GEMINI_MODEL,
     }

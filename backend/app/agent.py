@@ -4,7 +4,7 @@ import time
 
 from . import config
 from .llm import make_session
-from .sandbox import Sandbox
+from .sandbox import create_sandbox
 
 SYSTEM_PROMPT = """You are an autonomous software engineer working in an isolated sandbox.
 The repository is at /workspace (your current directory) and is a git repo.
@@ -66,7 +66,7 @@ def preview(obj: dict, n: int = 2000) -> dict:
     return {k: clip(v, n) if isinstance(v, str) else v for k, v in obj.items()}
 
 
-async def execute_tool(sb: Sandbox, name: str, args: dict, emit) -> dict:
+async def execute_tool(sb, name: str, args: dict, emit) -> dict:
     try:
         if name == "list_files":
             path = shlex.quote(sb.path(args.get("path", ".")))
@@ -101,7 +101,7 @@ async def run_agent(run, emit) -> None:
     t0 = time.perf_counter()
     try:
         set_status("provisioning")
-        sb = await Sandbox.create(run.repo)
+        sb = await create_sandbox(run.repo)
         run.metrics["startup_ms"] = round((time.perf_counter() - t0) * 1000)
         emit("sandbox_ready", {"startup_ms": run.metrics["startup_ms"], "container": sb.short_id})
 

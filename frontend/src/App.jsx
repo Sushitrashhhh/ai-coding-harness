@@ -189,6 +189,11 @@ export default function App() {
             <Badge variant="light" color={stats?.mock_llm ? "yellow" : "violet"}>
               {stats ? (stats.mock_llm ? "mock LLM" : stats.model) : "…"}
             </Badge>
+            {stats?.sandbox_backend && (
+              <Badge variant="light" color={stats.sandbox_backend === "e2b" ? "orange" : "blue"}>
+                {stats.sandbox_backend === "e2b" ? "E2B cloud sandboxes" : "local Docker sandboxes"}
+              </Badge>
+            )}
           </Group>
           <Badge variant="dot" color={online ? "teal" : "red"}>
             {online ? "backend connected" : "backend offline (:8000)"}

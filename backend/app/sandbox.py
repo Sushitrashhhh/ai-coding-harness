@@ -160,6 +160,14 @@ class WarmPool:
 POOL = WarmPool()
 
 
+async def create_sandbox(repo: str):
+    """Pick the sandbox backend from config. Both expose the same interface."""
+    if config.SANDBOX_BACKEND == "e2b":
+        from .sandbox_e2b import E2BSandbox
+        return await E2BSandbox.create(repo)
+    return await Sandbox.create(repo)
+
+
 # ------------------------------------------------------------------- sandbox
 class Sandbox:
     def __init__(self, container):

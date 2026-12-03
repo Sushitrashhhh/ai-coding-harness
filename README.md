@@ -53,6 +53,21 @@ cd frontend && npm install && npm run dev            # http://localhost:5173
 
 Pick an example and click **Launch agent**, or click **Run all 5 examples**.
 
+## Cloud sandboxes (E2B)
+
+Agents can run in [E2B](https://e2b.dev) cloud microVMs instead of local Docker containers. Each agent gets its own Firecracker VM, so isolation is stronger and the laptop is no longer the limit. The agent loop is unchanged, because both backends share one interface: `create`, `exec`, `write_file` and `destroy` ([backend/app/sandbox_e2b.py](backend/app/sandbox_e2b.py)).
+
+```bash
+# 1. put your key in backend/.env:  E2B_API_KEY=...  (https://e2b.dev/dashboard?tab=keys)
+# 2. build the cloud template once, from the same Dockerfile as the local image
+cd backend && .venv\Scripts\activate
+python ../sandbox-image/build_e2b_template.py
+# 3. switch backends in backend/.env and restart the backend
+SANDBOX_BACKEND=e2b
+```
+
+The UI header shows which backend is active. The repo cache still applies: each repo is snapshotted once, with its baseline commit, and uploaded into every VM. E2B boots VMs fast enough that no warm pool is needed. Check your E2B plan's limit on concurrent sandboxes before launching 100 agents.
+
 ## Example repos
 
 Each folder in [examples/](examples) has a `task.json` (title, task, test command) and is listed in the UI automatically. Every test fails as shipped and passes once the code is fixed (checked inside the sandbox image).
@@ -113,15 +128,16 @@ Every run was verified by the harness re-running the test suite itself, and ever
 
 > **Mock mode:** `MOCK_LLM=1` swaps Gemini for a scripted agent. Everything else is real: sandboxes, repo copies, command execution, test runs, diffs and streaming. This isolates the infrastructure for load testing without being limited by the free-tier quota. The mock agent doesn't fix code, so the harness's own test run marks those runs "failed". What the load test checks is that every run completes without an infrastructure error.
 
-> **Where the time goes at 100 agents:** startup stays low because of the warm pool. The run time grows with concurrency because Docker Desktop on one laptop can only run so many commands inside containers at once. Hosted sandboxes (E2B, Modal) remove that limit.
+> **Where the time goes at 100 agents:** startup stays low because of the warm pool. The run time grows with concurrency because Docker Desktop on one laptop can only run so many commands inside containers at once. Hosted sandboxes remove that limit (see [Cloud sandboxes](#cloud-sandboxes-e2b)).
 
 ## Design decisions
-- **Docker locally, swappable to the cloud.** `Sandbox` has four methods (create, exec, write_file, destroy). Replacing it with E2B, Modal or Fly Machines makes the harness cloud-hosted without touching the agent loop.
+- **Pluggable sandboxes: local Docker or E2B cloud.** A sandbox has four methods (create, exec, write_file, destroy), and `SANDBOX_BACKEND` picks the implementation. Adding Modal or Fly Machines would mean writing one more class, without touching the agent loop.
 - **Server-Sent Events instead of WebSockets.** Traffic only flows server to client. SSE reconnects automatically and replays from the event log, and duplicates are dropped by sequence number.
 - **Harness-side verification.** An LLM saying "tests pass" is not trusted. The final test run is done by the harness itself.
 
 ## Roadmap
-- [ ] E2B / Modal sandbox backend
+- [x] E2B cloud sandbox backend
+- [ ] Modal sandbox backend
 - [x] Warm container pool (pre-started sandboxes) to cut startup further
 - [ ] Open a GitHub PR from the patch (`gh pr create`)
 - [ ] SWE-bench-lite subset evaluation

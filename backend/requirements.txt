@@ -3,3 +3,4 @@ uvicorn[standard]>=0.30
 google-genai>=1.0
 docker>=7.1
 python-dotenv>=1.0
+e2b>=2.0
