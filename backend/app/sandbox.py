@@ -214,10 +214,14 @@ class Sandbox:
         try:
             if repo:
                 await asyncio.to_thread(sb.c.put_archive, workdir, await repo_tarball(repo))
-            # the image's repo is already committed at its base commit: just keep
-            # test/bytecode artifacts out of the final patch
+            # The image's repo is already at its base commit. Keep test/bytecode
+            # artifacts out of the final patch, and anything untracked that the
+            # image shipped with (e.g. a build/ dir left by `pip install -e .`):
+            # the patch must contain only the agent's changes.
             await sb.exec("git rev-parse --git-dir >/dev/null 2>&1 && "
-                          "printf '\\n__pycache__/\\n*.pyc\\n.pytest_cache/\\n' >> .git/info/exclude")
+                          "printf '\\n__pycache__/\\n*.pyc\\n.pytest_cache/\\n' >> .git/info/exclude && "
+                          "git ls-files --others --exclude-standard --directory | sed 's|^|/|' "
+                          ">> .git/info/exclude")
         except Exception:
             await sb.destroy()
             raise
