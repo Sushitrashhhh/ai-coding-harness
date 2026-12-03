@@ -4,9 +4,9 @@
 
 A harness that runs many autonomous coding agents in parallel. Each agent works in its own isolated sandbox: it explores a repository, edits code, runs the tests, and delivers a verified patch. A React control plane streams every agent's reasoning, tool calls, terminal output and diff live.
 
-![Demo: 10 real gemini-4-carbon agents fixing 5 repos in parallel](docs/demo.gif)
+![Demo: 10 real gemini-4-carbon agents fixing 5 repos in parallel in E2B cloud sandboxes](docs/demo.gif)
 
-*10 real `gemini-4-carbon` agents working on the 5 example repos in parallel, sped up about 15×. All 10 passed the harness's own test run.*
+*10 real `gemini-4-carbon` agents working on the 5 example repos in parallel, each in its own E2B cloud sandbox, sped up about 29×. All 10 passed the harness's own test run.*
 
 ## Architecture
 
