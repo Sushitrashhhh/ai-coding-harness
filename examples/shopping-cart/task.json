@@ -1,0 +1,6 @@
+{
+  "title": "Shopping cart: pricing bugs across 2 files",
+  "kind": "multi-file bugfix",
+  "task": "Checkout totals are wrong. The cart (cart.py) and pricing rules (pricing.py) both have bugs. Fix them so all tests pass. Discounts apply before tax; money is rounded to 2 decimals.",
+  "test_cmd": "python -m pytest -q"
+}

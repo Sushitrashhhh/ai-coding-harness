@@ -1,0 +1,6 @@
+{
+  "title": "String utils: slugify, title case, truncate",
+  "kind": "bugfix",
+  "task": "The helpers in textkit.py have several bugs. Fix them so every test in test_textkit.py passes. Do not change the tests.",
+  "test_cmd": "python -m pytest -q"
+}

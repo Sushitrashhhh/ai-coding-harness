@@ -1,0 +1,6 @@
+{
+  "title": "LRU cache: implement a feature from a stub",
+  "kind": "feature",
+  "task": "Implement the LRUCache class in lru.py (get, put, __len__) so all tests pass. get and put must be O(1). Do not use functools.lru_cache.",
+  "test_cmd": "python -m pytest -q"
+}

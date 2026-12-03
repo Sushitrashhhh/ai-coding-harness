@@ -1,0 +1,6 @@
+{
+  "title": "Calculator: 4 planted bugs",
+  "kind": "bugfix",
+  "task": "Fix the bugs in calc.py so all tests pass. divide() must raise ValueError on zero.",
+  "test_cmd": "python -m pytest -q"
+}

@@ -1,0 +1,6 @@
+{
+  "title": "JS todo list (Node.js)",
+  "kind": "bugfix (JavaScript)",
+  "task": "The TodoList in todo.js has bugs. Fix them so `node --test` passes. Do not change todo.test.js.",
+  "test_cmd": "node --test"
+}

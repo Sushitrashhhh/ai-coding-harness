@@ -1,0 +1,125 @@
+# Agent Harness
+
+A harness that runs many autonomous coding agents in parallel. Each agent works in its own isolated sandbox: it explores a repository, edits code, runs the tests, and delivers a verified patch. A React control plane streams every agent's reasoning, tool calls, terminal output and diff live.
+
+<!-- TODO: put a GIF here of 100 agents lighting up the grid -->
+
+## Architecture
+
+```
+React control plane ──SSE──▶ FastAPI orchestrator ──asyncio (semaphore)──▶ N × agent loop
+   (grid of runs,                │                                         │
+    live trace/terminal/diff)    ├─ event bus (per-run replay + fan-out)    ├─ Gemini (function calling)
+                                 ├─ repo cache (clone once, tar in memory)  └─ Docker sandbox ◀── warm pool
+                                 └─ warm pool (pre-booted containers)          (prebuilt image)
+```
+
+**Agent loop** ([backend/app/agent.py](backend/app/agent.py))
+1. Provision a sandbox: claim a pre-booted container from the warm pool and copy in the cached repo.
+2. Loop: Gemini calls `list_files`, `read_file`, `write_file` and `run_command` until it calls `finish` or hits the step limit.
+3. Verify independently: the harness re-runs the test command itself instead of trusting the agent.
+4. Deliver: `git diff` against the baseline commit gives the patch (`GET /api/runs/{id}/patch`).
+
+**How startup is kept fast** ([backend/app/sandbox.py](backend/app/sandbox.py))
+- **Prebuilt image:** the toolchain is installed already, so nothing is installed at runtime.
+- **Repo cache:** each repo is cloned once, given a baseline git commit on the host, and packed into an in-memory tarball. A sandbox then needs a single `put_archive` call and no `git init`. A per-repo lock means 100 agents on the same repo trigger exactly one clone.
+- **Warm pool:** booting a container is the slow step, and Docker Desktop boots them one at a time. Starting 100 cold took a p50 of **20.8 s**. The harness boots `WARM_POOL_SIZE` containers ahead of time and refills the pool after every claim. Claiming a sandbox then takes **0.1 s with 1 agent and 2.1 s with 100 agents** (p50).
+
+**Concurrency**
+- One asyncio task per run, capped by a semaphore.
+- Blocking Docker SDK calls go to an enlarged thread pool.
+- A shared token-bucket rate limiter plus exponential backoff keeps all agents inside the LLM's requests-per-minute budget.
+
+## Quickstart
+
+Requirements: Docker Desktop, Python 3.11+, Node 18+, and a free Gemini key from https://aistudio.google.com/apikey.
+
+```bash
+# 1. sandbox image (one time)
+docker build -t harness-sandbox:latest sandbox-image
+
+# 2. backend
+cd backend
+python -m venv .venv && .venv\Scripts\activate      # (Linux/mac: source .venv/bin/activate)
+pip install -r requirements.txt
+copy .env.example .env                               # then paste your GEMINI_API_KEY
+uvicorn app.main:app --port 8000
+
+# 3. frontend (new terminal)
+cd frontend && npm install && npm run dev            # http://localhost:5173
+```
+
+Pick an example and click **Launch agent**, or click **Run all 5 examples**.
+
+## Example repos
+
+Each folder in [examples/](examples) has a `task.json` (title, task, test command) and is listed in the UI automatically. Every test fails as shipped and passes once the code is fixed (checked inside the sandbox image).
+
+| Example | Kind | What the agent has to do |
+|---|---|---|
+| [buggy-calc](examples/buggy-calc) | bug fix | 4 planted bugs: wrong operator, integer division, off-by-one, case handling |
+| [string-utils](examples/string-utils) | bug fix | slugify edges, title case, word count, truncate length |
+| [shopping-cart](examples/shopping-cart) | multi-file bug fix | quantity, discount-before-tax and rounding bugs split across `cart.py` and `pricing.py` |
+| [lru-cache](examples/lru-cache) | feature | implement an O(1) LRU cache from a stub |
+| [js-todo](examples/js-todo) | bug fix (JavaScript) | Node.js project tested with `node --test` |
+
+Add your own by dropping a folder with a `task.json` into `examples/`.
+
+## Benchmarks
+
+```bash
+# Infra load test, no API cost: set MOCK_LLM=1 (and WARM_POOL_SIZE=100) in backend/.env, restart the backend
+python bench/load_test.py -n 100
+
+# Real agents on every example repo (keep it small on the free tier)
+python bench/load_test.py -n 1 --all-examples
+```
+
+Measured on a Windows 11 laptop with Docker Desktop (WSL2). Startup is the time from an agent starting to its sandbox being ready with the repo inside.
+
+**Infrastructure (mock LLM, `WARM_POOL_SIZE=100`)**
+
+| Agents at once | Completed without error | Peak concurrent | Startup p50 | Startup p95 | Run p50 |
+|---|---|---|---|---|---|
+| 1 | 1/1 | 1 | 0.10 s | 0.10 s | 4.2 s |
+| 10 | 10/10 | 10 | 0.13 s | 0.17 s | 7.9 s |
+| 50 | 50/50 | 50 | 0.55 s | 0.69 s | 37.3 s |
+| 100 | 100/100 | 100 | 2.08 s | 2.45 s | 76.4 s |
+| 100, no warm pool (before) | 100/100 | 100 | 20.8 s | 20.9 s | 71.8 s |
+
+**Real agents (`gemini-4-carbon`, 1 agent per example, all 5 at once)**
+
+| Example | Result | Steps | Files changed | Time |
+|---|---|---|---|---|
+| buggy-calc | ✅ tests pass | 6 | 1 | 255 s |
+| string-utils | ✅ tests pass | 4 | 1 | 109 s |
+| shopping-cart | ✅ tests pass | 6 | 2 | 191 s |
+| lru-cache | ✅ tests pass | 6 | 1 | 257 s |
+| js-todo | ✅ tests pass | 6 | 1 | 150 s |
+
+5/5 solved, with the harness re-running the tests itself to confirm.
+
+**Real agents at scale (`gemini-4-carbon`, "Run all 5 examples" × 10 agents each)**
+
+| Runs | Peak concurrent | Solved (tests pass) | Steps p50 (min–max) | Startup p50 / p95 | Run time p50 |
+|---|---|---|---|---|---|
+| 52 (10–12 per example) | 50 | **52/52 (100%)** | 6 (4–8) | 6.4 s / 7.8 s | 24.8 min |
+
+Every run was verified by the harness re-running the test suite itself, and every patch touches only the files the agent edited. Two settings explain the slow numbers in this run:
+- **Startup:** the warm pool was set to 10 (`WARM_POOL_SIZE=10`) while 50 agents launched at once, so 40 sandboxes booted cold. With the pool sized to the batch, startup p50 at 50 agents is 0.55 s (see the infrastructure table above).
+- **Run time:** all 50 agents share the free tier's 10 requests per minute, about 350 requests in total. Each agent needed only about 6 LLM steps; most of the 25 minutes was waiting for the rate limiter. The run times are long because the five agents share the free tier's 10 requests per minute (`GEMINI_RPM=10`). With a paid quota the LLM calls are not throttled.
+
+> **Mock mode:** `MOCK_LLM=1` swaps Gemini for a scripted agent. Everything else is real: sandboxes, repo copies, command execution, test runs, diffs and streaming. This isolates the infrastructure for load testing without being limited by the free-tier quota. The mock agent doesn't fix code, so the harness's own test run marks those runs "failed". What the load test checks is that every run completes without an infrastructure error.
+
+> **Where the time goes at 100 agents:** startup stays low because of the warm pool. The run time grows with concurrency because Docker Desktop on one laptop can only run so many commands inside containers at once. Hosted sandboxes (E2B, Modal) remove that limit.
+
+## Design decisions
+- **Docker locally, swappable to the cloud.** `Sandbox` has four methods (create, exec, write_file, destroy). Replacing it with E2B, Modal or Fly Machines makes the harness cloud-hosted without touching the agent loop.
+- **Server-Sent Events instead of WebSockets.** Traffic only flows server to client. SSE reconnects automatically and replays from the event log, and duplicates are dropped by sequence number.
+- **Harness-side verification.** An LLM saying "tests pass" is not trusted. The final test run is done by the harness itself.
+
+## Roadmap
+- [ ] E2B / Modal sandbox backend
+- [x] Warm container pool (pre-started sandboxes) to cut startup further
+- [ ] Open a GitHub PR from the patch (`gh pr create`)
+- [ ] SWE-bench-lite subset evaluation
