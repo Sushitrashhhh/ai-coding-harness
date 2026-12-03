@@ -147,6 +147,21 @@ Every run was verified by the harness re-running the test suite itself, and ever
 
 > **Where the time goes at 100 agents:** startup stays low because of the warm pool. The run time grows with concurrency because Docker Desktop on one laptop can only run so many commands inside containers at once. Hosted sandboxes remove that limit (see [Cloud sandboxes](#cloud-sandboxes-e2b)).
 
+## SWE-bench Lite evaluation (pipeline ready)
+
+[bench/swebench_lite.py](bench/swebench_lite.py) runs the harness on [SWE-bench Lite](https://www.swebench.com), a benchmark of 300 real GitHub issues from projects like Django, sympy and requests:
+
+1. It takes a seeded random sample, so the easy issues aren't hand-picked.
+2. It runs one agent per issue inside that issue's **official prebuilt image**, with the repo at `/testbed` and its dependencies installed.
+3. The agent sees only the issue text. The tests that grade it stay hidden.
+4. The patches are graded with the **official `swebench` evaluator**, which checks the FAIL_TO_PASS and PASS_TO_PASS tests.
+
+```bash
+python bench/swebench_lite.py -n 10 --seed 0      # backend running
+```
+
+To support this, the harness can run agents in a custom image with its own workdir and environment setup. It also has a `replace_in_file` edit tool, line-numbered range reads, and a per-run step limit. Files the image already ships with (such as a `build/` folder left by `pip install`) are kept out of the patch, so it contains only the agent's changes. A full 10-issue run needs about 25 GB of images, so it hasn't been run on the development laptop yet.
+
 ## Tests
 
 ```bash
@@ -174,5 +189,5 @@ python -m pytest -q
 - [x] E2B cloud sandbox backend
 - [x] Warm container pool (pre-started sandboxes) to cut startup further
 - [x] Test suite + CI
-- [ ] SWE-bench Lite subset evaluation, graded by the official harness ([bench/swebench_lite.py](bench/swebench_lite.py); run in progress)
+- [ ] Run the SWE-bench Lite evaluation (pipeline built, see below; needs a fast connection and ~25 GB of disk)
 - [ ] Open a GitHub PR from the patch (`gh pr create`)
