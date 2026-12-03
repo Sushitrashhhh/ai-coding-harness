@@ -151,5 +151,6 @@ async def examples():
     out = []
     for meta in sorted(EXAMPLES_DIR.glob("*/task.json")):
         info = json.loads(meta.read_text(encoding="utf-8"))
-        out.append({"name": meta.parent.name, "repo": str(meta.parent), **info})
+        # project-relative path: portable, and doesn't leak the server's home directory
+        out.append({"name": meta.parent.name, "repo": f"examples/{meta.parent.name}", **info})
     return out

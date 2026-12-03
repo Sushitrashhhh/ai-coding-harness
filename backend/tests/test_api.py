@@ -95,3 +95,8 @@ def test_percentile_helper():
     assert main._pct([], 50) is None
     assert main._pct([5, 1, 3], 50) == 3
     assert main._pct(list(range(1, 101)), 95) == 95
+
+
+def test_example_paths_are_relative_and_do_not_leak_home_dir(client):
+    for e in client.get("/api/examples").json():
+        assert e["repo"] == f"examples/{e['name']}"

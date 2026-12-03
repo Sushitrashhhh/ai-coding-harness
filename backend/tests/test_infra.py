@@ -123,3 +123,8 @@ def test_real_docker_sandbox_roundtrip():
     code, out, diff = asyncio.run(main())
     assert code == 1 and "5 failed" in out      # planted bugs fail before the fix
     assert diff.split() == ["calc.py"]          # only the edit is in the patch, no .pyc
+
+
+def test_project_relative_repo_paths_resolve_from_any_cwd(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)  # not the project root
+    assert sandbox._source_dir("examples/buggy-calc") == EXAMPLES / "buggy-calc"

@@ -10,6 +10,10 @@ A harness that runs many autonomous coding agents in parallel. Each agent works 
 
 ## Architecture
 
+![Architecture: React control plane, FastAPI orchestrator, N parallel agent loops, LLM and isolated sandboxes](docs/architecture.png)
+
+*Source: [archi.excalidraw](archi.excalidraw). Open it at [excalidraw.com](https://excalidraw.com) to edit.*
+
 ```
 React control plane ──SSE──▶ FastAPI orchestrator ──asyncio (semaphore)──▶ N × agent loop
    (grid of runs,                │                                         │
@@ -39,8 +43,11 @@ React control plane ──SSE──▶ FastAPI orchestrator ──asyncio (semap
 Requirements: Docker Desktop, Python 3.11+, Node 18+, and a free Gemini key from https://aistudio.google.com/apikey.
 
 ```bash
-# 1. sandbox image (one time)
+# 1. sandbox image (one time): build it...
 docker build -t harness-sandbox:latest sandbox-image
+#    ...or pull the prebuilt one from GitHub Container Registry
+docker pull ghcr.io/sushitrashhhh/harness-sandbox:latest
+docker tag ghcr.io/sushitrashhhh/harness-sandbox:latest harness-sandbox:latest
 
 # 2. backend
 cd backend
@@ -189,5 +196,10 @@ python -m pytest -q
 - [x] E2B cloud sandbox backend
 - [x] Warm container pool (pre-started sandboxes) to cut startup further
 - [x] Test suite + CI
+- [x] Sandbox image published to GitHub Container Registry
 - [ ] Run the SWE-bench Lite evaluation (pipeline built, see below; needs a fast connection and ~25 GB of disk)
 - [ ] Open a GitHub PR from the patch (`gh pr create`)
+
+## License
+
+[MIT](LICENSE)

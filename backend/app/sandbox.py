@@ -45,10 +45,15 @@ def cleanup_stale() -> None:
 
 
 # ---------------------------------------------------------------- repo cache
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
 def _source_dir(repo: str) -> Path:
     local = Path(repo).expanduser()
     if local.is_dir():
         return local
+    if not local.is_absolute() and (PROJECT_ROOT / local).is_dir():
+        return PROJECT_ROOT / local  # e.g. "examples/buggy-calc", whatever the server's cwd
     dest = config.CACHE_DIR / hashlib.sha1(repo.encode()).hexdigest()[:16]
     if not (dest / ".git").exists():
         dest.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,43 @@
+name: Publish sandbox image
+
+# Builds sandbox-image/Dockerfile and publishes it to GitHub Container Registry
+# as ghcr.io/<owner>/harness-sandbox, so nobody has to build it locally.
+on:
+  push:
+    branches: [main]
+    paths:
+      - sandbox-image/Dockerfile
+      - .github/workflows/publish-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image name (registry paths must be lowercase)
+        id: img
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/harness-sandbox" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: sandbox-image
+          push: true
+          tags: |
+            ${{ steps.img.outputs.name }}:latest
+            ${{ steps.img.outputs.name }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=Prebuilt sandbox for the agent harness: Python 3.12, pytest, Node, git, ripgrep
+            org.opencontainers.image.licenses=MIT
