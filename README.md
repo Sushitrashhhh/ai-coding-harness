@@ -66,7 +66,19 @@ python ../sandbox-image/build_e2b_template.py
 SANDBOX_BACKEND=e2b
 ```
 
-The UI header shows which backend is active. The repo cache still applies: each repo is snapshotted once, with its baseline commit, and uploaded into every VM. E2B boots VMs fast enough that no warm pool is needed. Check your E2B plan's limit on concurrent sandboxes before launching 100 agents.
+The UI header shows which backend is active. The repo cache still applies: each repo is snapshotted once, with its baseline commit, and uploaded into every VM. E2B boots VMs fast enough that no warm pool is needed.
+
+**Plan limits are handled.** E2B caps how many sandboxes can run at once (10 on the free plan). Set `E2B_MAX_SANDBOXES` to your plan's limit: the scheduler then runs that many agents at a time and queues the rest. If E2B still refuses a VM, for example while a just-killed one is being released, the harness backs off and retries.
+
+**Measured on E2B** (free plan, from a laptop in India to E2B `us-east-1`; startup includes uploading the repo):
+
+| Run | Completed | Peak concurrent | Startup p50 | Startup p95 |
+|---|---|---|---|---|
+| mock LLM, 10 agents | 10/10, 0 errors | 10 | 2.34 s | 2.95 s |
+| mock LLM, 20 agents (queued under the 10-sandbox cap) | 20/20, 0 errors | 10 | 2.20 s | 2.87 s |
+| `gemini-4-carbon`, all 5 examples | **5/5 solved** (4–6 steps each) | 5 | 2.83 s | 5.37 s |
+
+Before the cap was added, 10 of the 20 agents failed with E2B's "maximum number of concurrent sandboxes" error. With the cap, all 20 completed.
 
 ## Example repos
 

@@ -12,7 +12,7 @@ in-memory tarball cache as the Docker backend, baseline git commit included.
 import asyncio
 import posixpath
 
-from e2b import AsyncSandbox, CommandExitException, SandboxQuery, TimeoutException
+from e2b import AsyncSandbox, CommandExitException, RateLimitException, SandboxQuery, TimeoutException
 
 from . import config
 from .sandbox import WORKDIR, repo_tarball
@@ -26,6 +26,19 @@ def _auth() -> dict:
     return {"api_key": config.E2B_API_KEY} if config.E2B_API_KEY else {}
 
 
+async def _boot(attempts: int = 5) -> AsyncSandbox:
+    """Create a microVM, backing off if E2B says we're at the plan's sandbox limit
+    (e.g. a VM that was just killed hasn't been released yet)."""
+    for i in range(attempts):
+        try:
+            return await AsyncSandbox.create(template=config.E2B_TEMPLATE, timeout=config.E2B_SANDBOX_TIMEOUT,
+                                             metadata=META, envs=ENVS, **_auth())
+        except RateLimitException:
+            if i == attempts - 1:
+                raise
+            await asyncio.sleep(2 ** i)
+
+
 class E2BSandbox:
     def __init__(self, sbx: AsyncSandbox):
         self.sbx = sbx
@@ -34,11 +47,7 @@ class E2BSandbox:
     @classmethod
     async def create(cls, repo: str) -> "E2BSandbox":
         # Boot the microVM and fetch the cached repo snapshot at the same time.
-        tar, sbx = await asyncio.gather(
-            repo_tarball(repo),
-            AsyncSandbox.create(template=config.E2B_TEMPLATE, timeout=config.E2B_SANDBOX_TIMEOUT,
-                                metadata=META, envs=ENVS, **_auth()),
-        )
+        tar, sbx = await asyncio.gather(repo_tarball(repo), _boot())
         sb = cls(sbx)
         try:
             await sbx.files.write("/tmp/repo.tar", tar, user=USER)

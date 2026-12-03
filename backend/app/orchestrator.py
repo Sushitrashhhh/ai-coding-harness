@@ -35,7 +35,7 @@ class Run:
 class Orchestrator:
     def __init__(self):
         self.runs: dict[str, Run] = {}
-        self.sem = asyncio.Semaphore(config.MAX_CONCURRENT_RUNS)
+        self.sem = asyncio.Semaphore(config.max_concurrent_runs())
         self._tasks: set[asyncio.Task] = set()
         self.peak_active = 0
 
