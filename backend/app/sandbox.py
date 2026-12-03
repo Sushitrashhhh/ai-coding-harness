@@ -160,8 +160,14 @@ class WarmPool:
 POOL = WarmPool()
 
 
-async def create_sandbox(repo: str):
-    """Pick the sandbox backend from config. Both expose the same interface."""
+async def create_sandbox(repo: str, image: str = "", workdir: str = "", setup: str = ""):
+    """Pick the sandbox backend from config. Both expose the same interface.
+
+    A run that brings its own image (e.g. a SWE-bench instance) always uses local
+    Docker: those images are pulled from a registry, not built as E2B templates.
+    """
+    if image:
+        return await Sandbox.from_image(image, repo, workdir or WORKDIR, setup)
     if config.SANDBOX_BACKEND == "e2b":
         from .sandbox_e2b import E2BSandbox
         return await E2BSandbox.create(repo)
@@ -170,9 +176,11 @@ async def create_sandbox(repo: str):
 
 # ------------------------------------------------------------------- sandbox
 class Sandbox:
-    def __init__(self, container):
+    def __init__(self, container, workdir: str = WORKDIR, setup: str = ""):
         self.c = container
         self.short_id = container.short_id
+        self.workdir = workdir
+        self.setup = setup  # runs before every command, e.g. activating a conda env
 
     @classmethod
     async def create(cls, repo: str) -> "Sandbox":
@@ -185,15 +193,47 @@ class Sandbox:
             raise
         return cls(c)
 
+    @classmethod
+    async def from_image(cls, image: str, repo: str, workdir: str, setup: str) -> "Sandbox":
+        """Sandbox from a custom image whose repo is already inside (at `workdir`).
+
+        No warm pool here: every image is different. The image is pulled on first use.
+        """
+        def start():
+            try:
+                client().images.get(image)
+            except docker.errors.ImageNotFound:
+                client().images.pull(image)
+            return client().containers.run(
+                image, command="sleep infinity", detach=True, working_dir=workdir,
+                mem_limit="4g", nano_cpus=2_000_000_000, labels=LABEL,
+                environment={"PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1"},
+            )
+
+        sb = cls(await asyncio.to_thread(start), workdir, setup)
+        try:
+            if repo:
+                await asyncio.to_thread(sb.c.put_archive, workdir, await repo_tarball(repo))
+            # the image's repo is already committed at its base commit: just keep
+            # test/bytecode artifacts out of the final patch
+            await sb.exec("git rev-parse --git-dir >/dev/null 2>&1 && "
+                          "printf '\\n__pycache__/\\n*.pyc\\n.pytest_cache/\\n' >> .git/info/exclude")
+        except Exception:
+            await sb.destroy()
+            raise
+        return sb
+
     async def exec(self, cmd: str, timeout: int = 120) -> tuple[int, str]:
+        shell, script = ("bash", f"{self.setup}\n{cmd}") if self.setup else ("sh", cmd)
+
         def run():
-            r = self.c.exec_run(["timeout", str(timeout), "sh", "-c", cmd], workdir=WORKDIR)
+            r = self.c.exec_run(["timeout", str(timeout), shell, "-c", script], workdir=self.workdir)
             return r.exit_code, (r.output or b"").decode("utf-8", "replace")
 
         return await asyncio.to_thread(run)
 
     def path(self, p: str) -> str:
-        return posixpath.normpath(posixpath.join(WORKDIR, p or "."))
+        return posixpath.normpath(posixpath.join(self.workdir, p or "."))
 
     async def write_file(self, p: str, content: str) -> None:
         full = self.path(p)
@@ -204,7 +244,13 @@ class Sandbox:
             info.size, info.mode = len(data), 0o644
             tar.addfile(info, io.BytesIO(data))
         parent = posixpath.dirname(full)
-        await self.exec(f"mkdir -p '{parent}'")
+        # keep an existing file's permissions (else a rewrite shows up as a mode change)
+        _, mode = await self.exec(f"mkdir -p '{parent}'; stat -c %a '{full}' 2>/dev/null")
+        if mode.strip().isdigit():
+            info.mode = int(mode.strip(), 8)
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as tar:
+                tar.addfile(info, io.BytesIO(data))
         await asyncio.to_thread(self.c.put_archive, parent, buf.getvalue())
 
     async def destroy(self) -> None:

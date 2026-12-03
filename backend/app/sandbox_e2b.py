@@ -43,6 +43,7 @@ class E2BSandbox:
     def __init__(self, sbx: AsyncSandbox):
         self.sbx = sbx
         self.short_id = sbx.sandbox_id[:12]
+        self.workdir = WORKDIR
 
     @classmethod
     async def create(cls, repo: str) -> "E2BSandbox":

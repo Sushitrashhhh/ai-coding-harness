@@ -38,10 +38,14 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 
 
 class RunRequest(BaseModel):
-    repo: str = Field(description="Git URL or local directory path")
+    repo: str = Field("", description="Git URL or local directory path (optional if the image has the repo)")
     task: str
     test_cmd: str = ""
     count: int = Field(1, ge=1, le=500)
+    image: str = Field("", description="Custom sandbox image; runs on local Docker")
+    workdir: str = Field("", description="Repo location inside the image, e.g. /testbed")
+    setup: str = Field("", description="Shell prefix for every command, e.g. conda activate")
+    max_steps: int = Field(0, ge=0, le=200)
 
 
 def _get(run_id: str):
@@ -53,7 +57,10 @@ def _get(run_id: str):
 
 @app.post("/api/runs")
 async def create_runs(req: RunRequest):
-    runs = [orch.submit(req.repo, req.task, req.test_cmd) for _ in range(req.count)]
+    if not req.repo and not req.image:
+        raise HTTPException(422, "give a repo, an image that contains one, or both")
+    opts = dict(image=req.image, workdir=req.workdir, setup=req.setup, max_steps=req.max_steps)
+    runs = [orch.submit(req.repo, req.task, req.test_cmd, **opts) for _ in range(req.count)]
     return {"ids": [r.id for r in runs]}
 
 

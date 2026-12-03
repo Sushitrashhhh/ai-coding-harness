@@ -7,11 +7,14 @@ from .llm import make_session
 from .sandbox import create_sandbox
 
 SYSTEM_PROMPT = """You are an autonomous software engineer working in an isolated sandbox.
-The repository is at /workspace (your current directory) and is a git repo.
+The repository is at {workdir} (your current directory) and is a git repo.
 
 Workflow:
-1. Explore the repo with list_files and read_file to understand it.
-2. Make minimal, focused changes with write_file (always write the FULL file content).
+1. Explore the repo with list_files, read_file and run_command (e.g. grep -rn) to understand it.
+2. Make minimal, focused changes. Use replace_in_file for edits to existing files
+   (old_text must match the file exactly, including indentation); use write_file
+   for new files (always the FULL content). For large files, read_file with
+   start_line/end_line.
 3. Run the tests with run_command.
 4. Iterate until the tests pass.
 5. Call finish with a short summary of what you changed and why.
@@ -30,9 +33,20 @@ TOOLS = [
     },
     {
         "name": "read_file",
-        "description": "Read a text file from the repository.",
+        "description": "Read a text file. With start_line/end_line, returns that range with line numbers.",
         "parameters": {"type": "OBJECT", "properties": {
-            "path": {"type": "STRING"}}, "required": ["path"]},
+            "path": {"type": "STRING"},
+            "start_line": {"type": "INTEGER", "description": "1-based, optional"},
+            "end_line": {"type": "INTEGER", "description": "inclusive, optional"},
+        }, "required": ["path"]},
+    },
+    {
+        "name": "replace_in_file",
+        "description": "Replace one exact occurrence of old_text with new_text in a file. "
+                       "old_text must appear exactly once; include enough context to make it unique.",
+        "parameters": {"type": "OBJECT", "properties": {
+            "path": {"type": "STRING"}, "old_text": {"type": "STRING"}, "new_text": {"type": "STRING"}},
+            "required": ["path", "old_text", "new_text"]},
     },
     {
         "name": "write_file",
@@ -75,8 +89,31 @@ async def execute_tool(sb, name: str, args: dict, emit) -> dict:
                 f"find {path} -maxdepth {depth} -not -path '*/.git*' | sort | head -300")
             return {"output": out}
         if name == "read_file":
-            code, out = await sb.exec(f"cat {shlex.quote(sb.path(args['path']))}")
-            return {"content": clip(out, 20000)} if code == 0 else {"error": out}
+            path = shlex.quote(sb.path(args["path"]))
+            if args.get("start_line") or args.get("end_line"):
+                a = max(1, int(args.get("start_line") or 1))
+                b = int(args.get("end_line") or a + 199)
+                code, out = await sb.exec(
+                    f"test -f {path} && awk 'NR>={a} && NR<={b} {{printf \"%6d  %s\\n\", NR, $0}}' {path}")
+            else:
+                code, out = await sb.exec(f"cat {path}")
+            if code != 0:
+                return {"error": out or "file not found"}
+            if len(out) > 20000:
+                _, n = await sb.exec(f"wc -l < {path}")
+                return {"content": clip(out, 20000),
+                        "note": f"file has {n.strip()} lines; read it in ranges with start_line/end_line"}
+            return {"content": out}
+        if name == "replace_in_file":
+            path = shlex.quote(sb.path(args["path"]))
+            code, text = await sb.exec(f"cat {path}")
+            if code != 0:
+                return {"error": text or "file not found"}
+            n = text.count(args["old_text"])
+            if n != 1:
+                return {"error": f"old_text found {n} times; it must match exactly once"}
+            await sb.write_file(args["path"], text.replace(args["old_text"], args["new_text"]))
+            return {"ok": True}
         if name == "write_file":
             await sb.write_file(args["path"], args["content"])
             return {"ok": True, "bytes": len(args["content"])}
@@ -101,16 +138,16 @@ async def run_agent(run, emit) -> None:
     t0 = time.perf_counter()
     try:
         set_status("provisioning")
-        sb = await create_sandbox(run.repo)
+        sb = await create_sandbox(run.repo, run.image, run.workdir, run.setup)
         run.metrics["startup_ms"] = round((time.perf_counter() - t0) * 1000)
         emit("sandbox_ready", {"startup_ms": run.metrics["startup_ms"], "container": sb.short_id})
 
         set_status("running")
         prompt = f"Task: {run.task}\nTest command: {run.test_cmd or '(none provided)'}"
-        session = make_session(SYSTEM_PROMPT, TOOLS, prompt, run.test_cmd)
+        session = make_session(SYSTEM_PROMPT.format(workdir=sb.workdir), TOOLS, prompt, run.test_cmd)
 
         steps = 0
-        for steps in range(1, config.MAX_STEPS + 1):
+        for steps in range(1, (run.max_steps or config.MAX_STEPS) + 1):
             out = await session.next()
             if out["reasoning"]:
                 emit("reasoning", {"text": out["reasoning"]})

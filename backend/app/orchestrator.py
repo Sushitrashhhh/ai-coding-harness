@@ -16,6 +16,10 @@ class Run:
     repo: str
     task: str
     test_cmd: str
+    image: str = ""        # custom sandbox image (e.g. a SWE-bench instance image)
+    workdir: str = ""      # where the repo lives in that image
+    setup: str = ""        # shell prefix for every command (e.g. conda activate)
+    max_steps: int = 0     # 0 = config.MAX_STEPS
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
     status: str = "queued"
     created: float = field(default_factory=time.time)
@@ -27,7 +31,7 @@ class Run:
 
     def to_dict(self) -> dict:
         return {"id": self.id, "repo": self.repo, "task": self.task,
-                "test_cmd": self.test_cmd, "status": self.status,
+                "test_cmd": self.test_cmd, "image": self.image, "status": self.status,
                 "created": self.created, "summary": self.summary,
                 "metrics": self.metrics}
 
@@ -39,8 +43,8 @@ class Orchestrator:
         self._tasks: set[asyncio.Task] = set()
         self.peak_active = 0
 
-    def submit(self, repo: str, task: str, test_cmd: str) -> Run:
-        run = Run(repo=repo, task=task, test_cmd=test_cmd)
+    def submit(self, repo: str, task: str, test_cmd: str, **opts) -> Run:
+        run = Run(repo=repo, task=task, test_cmd=test_cmd, **opts)
         self.runs[run.id] = run
         t = asyncio.create_task(self._execute(run))
         self._tasks.add(t)

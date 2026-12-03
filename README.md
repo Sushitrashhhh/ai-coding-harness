@@ -1,5 +1,7 @@
 # Agent Harness
 
+[![CI](https://github.com/Sushitrashhhh/ai-coding-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/Sushitrashhhh/ai-coding-harness/actions/workflows/ci.yml)
+
 A harness that runs many autonomous coding agents in parallel. Each agent works in its own isolated sandbox: it explores a repository, edits code, runs the tests, and delivers a verified patch. A React control plane streams every agent's reasoning, tool calls, terminal output and diff live.
 
 ![Demo: 10 real gemini-4-carbon agents fixing 5 repos in parallel](docs/demo.gif)
@@ -145,6 +147,24 @@ Every run was verified by the harness re-running the test suite itself, and ever
 
 > **Where the time goes at 100 agents:** startup stays low because of the warm pool. The run time grows with concurrency because Docker Desktop on one laptop can only run so many commands inside containers at once. Hosted sandboxes remove that limit (see [Cloud sandboxes](#cloud-sandboxes-e2b)).
 
+## Tests
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+42 tests run without Docker, E2B or an LLM key. The LLM is scripted, and a local sandbox runs commands in a temp folder. One more test uses a real Docker container when the `harness-sandbox` image is present. CI builds that image, so the test runs on every push.
+
+| File | What it checks |
+|---|---|
+| [test_agent_loop.py](backend/tests/test_agent_loop.py) | The full loop (provision, act, verify, deliver). An agent that claims "tests pass" without fixing anything is marked failed. Step limits stop looping agents. Sandbox failures end as `error`. |
+| [test_tools.py](backend/tests/test_tools.py) | Every tool the LLM can call, including exact-match `replace_in_file`, which rejects ambiguous edits, and line-numbered range reads. |
+| [test_orchestrator.py](backend/tests/test_orchestrator.py) | The concurrency cap is never exceeded, every queued run still completes, and events are sequenced and fanned out to every subscriber. |
+| [test_api.py](backend/tests/test_api.py) | REST validation, the SSE stream replaying full history in order, stats and examples. |
+| [test_infra.py](backend/tests/test_infra.py) | Repo snapshots (baseline commit, no junk, source untouched), 20 concurrent agents triggering a single snapshot, rate-limiter spacing, the E2B plan cap, and the real Docker round-trip. |
+
 ## Design decisions
 - **Pluggable sandboxes: local Docker or E2B cloud.** A sandbox has four methods (create, exec, write_file, destroy), and `SANDBOX_BACKEND` picks the implementation. Adding Modal or Fly Machines would mean writing one more class, without touching the agent loop.
 - **Server-Sent Events instead of WebSockets.** Traffic only flows server to client. SSE reconnects automatically and replays from the event log, and duplicates are dropped by sequence number.
@@ -152,7 +172,7 @@ Every run was verified by the harness re-running the test suite itself, and ever
 
 ## Roadmap
 - [x] E2B cloud sandbox backend
-- [ ] Modal sandbox backend
 - [x] Warm container pool (pre-started sandboxes) to cut startup further
+- [x] Test suite + CI
+- [ ] SWE-bench Lite subset evaluation, graded by the official harness ([bench/swebench_lite.py](bench/swebench_lite.py); run in progress)
 - [ ] Open a GitHub PR from the patch (`gh pr create`)
-- [ ] SWE-bench-lite subset evaluation
